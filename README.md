@@ -47,6 +47,8 @@ Ready-made downloads are under [Releases](https://github.com/scenegore/keyboard/
 Windows may need "More info", "Run anyway", and macOS "Open Anyway" under Privacy & Security in its settings.
 When it starts, the app asks GitHub whether a newer version is out. It sends nothing about you or the keyboard.
 
+On Linux, `./keyboard install` puts it in the app menu, for you only (the program goes to `~/.local/bin/al66-keyboard`).
+
 On Linux the app asks once for permission to use the keyboard and its update mode (a udev rule).
 
 App volume uses `pw-dump` and `wpctl` (PipeWire); monitor brightness uses `ddcutil`.

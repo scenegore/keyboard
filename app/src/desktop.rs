@@ -1,5 +1,6 @@
 //! Desktop shortcuts for what a keyboard cannot do by itself. The knob sends keys nothing else uses
 //! (F14-F18); the desktop runs this program for them, so the window need not stay open.
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub struct Shortcut {
@@ -51,15 +52,7 @@ pub fn connect(which: &[Shortcut], on: bool) -> Result<(), String> {
     let list = run("gsettings", &["get", MEDIA_KEYS, "custom-keybindings"])?;
     if on {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        for s in which {
-            let at = format!("{MEDIA_KEYS}.custom-keybinding:{FOLDER}{}/", s.id);
-            // two layers: the desktop splits the command like a shell, gsettings reads a quoted string
-            let quote = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
-            let command = format!("\"{}\" {}", exe.display(), s.args);
-            for (k, v) in [("name", s.name), ("command", &command), ("binding", s.key)] {
-                run("gsettings", &["set", &at, k, &quote(v)])?;
-            }
-        }
+        point_at(&exe, which)?;
     }
     let new = edit_list(&list, which, on);
     if new != list.trim() {
@@ -68,9 +61,77 @@ pub fn connect(which: &[Shortcut], on: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn point_at(exe: &Path, which: &[Shortcut]) -> Result<(), String> {
+    for s in which {
+        let at = format!("{MEDIA_KEYS}.custom-keybinding:{FOLDER}{}/", s.id);
+        // two layers: the desktop splits the command like a shell, gsettings reads a quoted string
+        let quote = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
+        let command = format!("\"{}\" {}", exe.display(), s.args);
+        for (k, v) in [("name", s.name), ("command", &command), ("binding", s.key)] {
+            run("gsettings", &["set", &at, k, &quote(v)])?;
+        }
+    }
+    Ok(())
+}
+
+/// The id is the window's app id, so the desktop can tell that they belong together.
+fn entry(exe: &Path) -> String {
+    let exe = exe.display().to_string().replace('\\', "\\\\\\\\").replace('"', "\\\\\"").replace('`', "\\\\`").replace('$', "\\\\$").replace('%', "%%");
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Keyboard\nComment=Keys, knob and lights of the Yunzii AL66\nExec=\"{exe}\"\nIcon=al66-keyboard\nTerminal=false\nCategories=Settings;HardwareSettings;\nKeywords=AL66;Yunzii;keys;lights;macro;\nStartupWMClass=al66-keyboard\n"
+    )
+}
+
+/// Written beside its place and then moved there, so a running copy is not disturbed.
+fn put(at: &Path, content: &[u8], program: bool) -> Result<(), String> {
+    let new = at.with_extension("new");
+    let work = || {
+        std::fs::create_dir_all(at.parent().unwrap())?;
+        std::fs::write(&new, content)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(if program { 0o755 } else { 0o644 }))?;
+        std::fs::rename(&new, at)
+    };
+    let _ = program;
+    work().map_err(|e| format!("{}: {e}", at.display()))
+}
+
+/// For this user only: a copy of the program, its icon and its place in the app menu.
+pub fn install() -> Result<String, String> {
+    if !cfg!(target_os = "linux") {
+        return Err("Only needed on Linux.".into());
+    }
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let home = var("HOME").ok_or("No home folder.")?;
+    let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+    let exe = home.join(".local/bin/al66-keyboard");
+    let here = std::env::current_exe().map_err(|e| e.to_string())?;
+    if here != exe {
+        put(&exe, &std::fs::read(&here).map_err(|e| e.to_string())?, true)?;
+    }
+    put(&data.join("icons/hicolor/scalable/apps/al66-keyboard.svg"), include_bytes!("../assets/icon.svg"), false)?;
+    put(&data.join("applications/al66-keyboard.desktop"), entry(&exe).as_bytes(), false)?;
+    if supported() {
+        let list = run("gsettings", &["get", MEDIA_KEYS, "custom-keybindings"])?;
+        for which in [VOLUME, BRIGHTNESS] {
+            if which.iter().all(|s| list.contains(&format!("'{FOLDER}{}/'", s.id))) {
+                point_at(&exe, which)?;
+            }
+        }
+    }
+    Ok(format!("Keyboard is in the app menu now. The program is {}", exe.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_entry_survives_odd_paths() {
+        assert!(entry(Path::new("/home/a b/x")).contains("\nExec=\"/home/a b/x\"\n"));
+        assert!(entry(Path::new("/100%/x")).contains("/100%%/x"));
+        assert_eq!(entry(Path::new("/x")).lines().filter(|l| l.contains('=')).count(), 9);
+    }
 
     #[test]
     fn other_shortcuts_stay() {

@@ -86,10 +86,21 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    if args == ["install"] {
+        match desktop::install() {
+            Ok(done) => println!("{done}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Keyboard")
             .with_app_id("al66-keyboard")
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("our own icon"))
             .with_inner_size([1120.0, 720.0])
             .with_min_inner_size([900.0, 600.0])
             .with_decorations(false)
