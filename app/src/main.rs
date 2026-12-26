@@ -5,6 +5,7 @@ mod brightness;
 mod codes;
 mod desktop;
 mod device;
+mod flash;
 mod profile;
 mod style;
 mod typing;
@@ -31,6 +32,7 @@ enum Page {
     Macros,
     Profiles,
     Typing,
+    Firmware,
 }
 
 struct App {
@@ -61,6 +63,9 @@ struct App {
     knob_seen: Option<u8>,
     knob_down: bool,
     typing: typing::Typing,
+    flashing: Option<(&'static str, f32)>,
+    flash_note: String,
+    has_original: Option<bool>,
 }
 
 fn main() -> eframe::Result {
@@ -133,6 +138,9 @@ impl App {
             knob_seen: None,
             knob_down: false,
             typing: typing::Typing::new(),
+            flashing: None,
+            flash_note: String::new(),
+            has_original: None,
         };
         if let Some(page) = demo {
             app.demo(&page);
@@ -171,6 +179,15 @@ impl App {
             "macros" => Page::Macros,
             "knob" => Page::Knob,
             "profiles" => Page::Profiles,
+            "firmware" => Page::Firmware,
+            "flashing" => {
+                self.flashing = Some(("Writing", 0.45));
+                Page::Firmware
+            }
+            "old" => {
+                self.problem = Some(Problem::OldFirmware);
+                Page::Keys
+            }
             #[cfg(debug_assertions)]
             "typing" | "typed" => {
                 self.typing.demo(page == "typed");
@@ -230,6 +247,16 @@ impl App {
                     self.knob_seen = Some(at);
                     self.knob_down = down;
                 }
+                Event::Flashing(what, t) => self.flashing = Some((what, t)),
+                Event::Flashed(done) => {
+                    self.flashing = None;
+                    self.has_original = None;
+                    self.flash_note = match done {
+                        Ok(device::Target::Ours) => format!("Version {} is on, and your settings are back.", flash::VERSION),
+                        Ok(device::Target::Original) => "The original firmware is on.".into(),
+                        Err(e) => e,
+                    };
+                }
                 Event::Saved => (self.saving, self.unsaved) = (false, false),
                 Event::NotSaved => (self.saving, self.unsaved) = (false, true),
             }
@@ -253,6 +280,7 @@ impl App {
             (Page::Macros, Icon::Macros, "Macros"),
             (Page::Profiles, Icon::Profiles, "Profiles"),
             (Page::Typing, Icon::Typing, "Typing test"),
+            (Page::Firmware, Icon::Firmware, if self.problem.is_none() && self.info.firmware < flash::VERSION { "Update ready" } else { "Firmware" }),
         ];
         if style::nav(ui, &mut self.page, &entries) {
             self.page_since = ui.input(|i| i.time);
@@ -870,6 +898,59 @@ impl App {
         self.set_light(light);
     }
 
+    fn flash(&mut self, target: device::Target) {
+        self.flash_note.clear();
+        self.flashing = Some(("Getting ready", 0.0));
+        let _ = self.orders.send(Order::Firmware(target));
+    }
+
+    fn firmware_page(&mut self, ui: &mut Ui) {
+        self.title(ui, "Firmware", false);
+        let there = self.info.firmware;
+        let help = "Keep the cable in. It takes about half a minute, and your settings stay.";
+        card(ui, if there < flash::VERSION { "An update is ready" } else { "Up to date" }, help, |ui| {
+            row(ui, "On the keyboard", |ui| {
+                ui.weak(format!("Version {there}"));
+            });
+            row(ui, "In this app", |ui| {
+                ui.weak(format!("Version {}", flash::VERSION));
+            });
+            if ui.button(if there < flash::VERSION { "Update" } else { "Install again" }).clicked() {
+                self.flash(device::Target::Ours);
+            }
+            if !self.flash_note.is_empty() {
+                ui.label(&self.flash_note);
+            }
+        });
+        let have = self.has_original.get_or_insert_with(|| flash::original().is_some());
+        if *have {
+            card(ui, "Original firmware", "Puts Yunzii's own firmware back. This app can't change anything while it is on.", |ui| {
+                ui.menu_button("Put it back", |ui| {
+                    if ui.button("Yes, put the original back").clicked() {
+                        self.flash(device::Target::Original);
+                        ui.close();
+                    }
+                });
+            });
+        } else {
+            card(ui, "Original firmware", "There is no copy on this computer. The app keeps one when it replaces it.", |_| {});
+        }
+    }
+
+    fn flashing_page(&mut self, ui: &mut Ui, what: &str, t: f32) {
+        let p = palette(ui);
+        ui.vertical_centered(|ui| {
+            ui.add_space(ui.available_height() * 0.38);
+            ui.label(RichText::new(what).size(20.0));
+            ui.label(RichText::new("Don't unplug the keyboard.").color(p.dim));
+            ui.add_space(10.0);
+            let (bar, _) = ui.allocate_exact_size(vec2(320.0, 6.0), Sense::hover());
+            let t = ui.ctx().animate_value_with_time(Id::unique("flashing"), t, 0.3);
+            ui.painter().rect_filled(bar, 3, p.raised);
+            ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * t.clamp(0.02, 1.0), 6.0)), 3, p.accent);
+        });
+    }
+
     fn missing(&mut self, ui: &mut Ui, problem: Problem) {
         let p = palette(ui);
         ui.vertical_centered(|ui| {
@@ -881,24 +962,26 @@ impl App {
             ui.add_space(8.0);
             let (head, line) = match problem {
                 Problem::Missing => ("Plug in the keyboard", "Settings go over the USB cable."),
-                Problem::OldFirmware => ("This keyboard needs newer firmware", ""),
+                Problem::OldFirmware => ("This keyboard has other firmware", "For the Yunzii AL66 V1 only. What is on it now is checked and kept first."),
+                Problem::NewerFirmware => ("The keyboard is newer than this app", "Get the latest version of the app."),
+                Problem::Halfway => ("An update was not finished", "The keyboard is waiting for it."),
                 Problem::NoAccess => ("No permission to talk to the keyboard", ""),
             };
             ui.label(RichText::new(head).size(20.0));
             ui.label(RichText::new(line).color(p.dim));
-            #[cfg(target_os = "linux")]
-            if problem == Problem::NoAccess && ui.button("Allow").clicked() {
-                allow();
+            match problem {
+                Problem::NoAccess if ui.button("Allow").clicked() => {
+                    std::thread::spawn(flash::grant);
+                }
+                Problem::OldFirmware if ui.button("Install the new firmware").clicked() => self.flash(device::Target::Ours),
+                Problem::Halfway if ui.button("Finish it").clicked() => self.flash(device::Target::Ours),
+                _ => {}
+            }
+            if !self.flash_note.is_empty() {
+                ui.label(&self.flash_note);
             }
         });
     }
-}
-
-/// One udev rule: whoever is logged in at this computer may use this keyboard's settings.
-#[cfg(target_os = "linux")]
-fn allow() {
-    const SCRIPT: &str = r#"echo 'KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"' > /etc/udev/rules.d/70-al66-keyboard.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw --action=add"#;
-    std::thread::spawn(|| std::process::Command::new("pkexec").args(["sh", "-c", SCRIPT]).status());
 }
 
 /// KEYBOARD_SHOT=file.ppm: save a picture of the window and quit.
@@ -995,6 +1078,9 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.listen();
+        if self.flashing.is_some() && ui.input(|i| i.viewport().close_requested()) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         let shown = self.page == Page::Keys || self.page == Page::Knob || self.page == Page::Lights;
         device::WATCH_KNOB.store(shown && ui.input(|i| i.viewport().focused.unwrap_or(true)), std::sync::atomic::Ordering::Relaxed);
         #[cfg(debug_assertions)]
@@ -1010,6 +1096,9 @@ impl eframe::App for App {
             .frame(egui::Frame::new().inner_margin(14))
             .show(ui, |ui| self.sidebar(ui));
         egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 2, top: 38, bottom: 2 })).show(ui, |ui| {
+            if let Some((what, t)) = self.flashing {
+                return self.flashing_page(ui, what, t);
+            }
             if let Some(problem) = self.problem.filter(|_| self.page != Page::Typing) {
                 return self.missing(ui, problem);
             }
@@ -1030,6 +1119,7 @@ impl eframe::App for App {
                         Page::Lights => self.lights_page(ui),
                         Page::Macros => self.macros_page(ui),
                         Page::Profiles => self.profiles_page(ui),
+                        Page::Firmware => self.firmware_page(ui),
                         Page::Typing => {
                             self.title(ui, "Typing test", false);
                             self.typing.show(ui);

@@ -741,8 +741,7 @@ class TestRadio(Base):
         self.sent()
 
     def test_start_up_only_names_the_radio(self):
-        name = list(b"Keyboard")
-        self.assertEqual(self.sent(), [packet(9, 0, 8, *name, size=32), packet(9, 1, 8, *name, size=32)])
+        self.assertEqual(self.sent(), [packet(9, 0, 12, *b"Keyboard 5.0", size=32), packet(9, 1, 12, *b"Keyboard 3.0", size=32)])
 
     def test_dongle_mode_selects_the_link_then_types_in_order(self):
         self.sent()

@@ -13,6 +13,7 @@ __pycache__/
 !/firmware-new/al66-smk-v10.hex
 !/firmware-new/al66-smk-v11.hex
 !/firmware-new/al66-smk-v12.hex
+!/firmware-new/al66-smk-v13.hex
 /tools/before-*.json
 /tools/ep*.py
 /tools/wake_*.py

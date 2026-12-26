@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 #define CONFIG_PROTOCOL 4
-#define FIRMWARE_VERSION 12
+#define FIRMWARE_VERSION 13
 
 #define CMD_INFO       0x01
 #define CMD_READ       0x02 // offset low, high; 24 bytes of store_t

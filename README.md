@@ -18,19 +18,20 @@ chip (BYK916, an SH68F90A), which QMK can't run on, so this is a port of [SMK](h
 - 8 macros, profiles, a typing test
 - Cable, the 2.4G dongle and Bluetooth, battery level, and sleep on battery (any key wakes it). The status lights stay off
 
-Not done yet: flashing from the app. The app is written to
-build on Windows and macOS too, but has only been tried on Linux.
+The app is made for Linux. It also builds for Windows, where it has only been started under Wine, and for macOS,
+which nobody has tried.
 
-## Flashing
+## Putting it on
 
-**Only for the AL66 V1 (USB 258a:010c). At your own risk.** Save your own firmware first: it is the only way back,
-and it is not included here because it belongs to the maker. The tool is [sinowisp](https://github.com/carlossless/sinowisp)
-with a `yunzii-al66` device profile; the build used here had that profile added.
+**Only for the AL66 V1 (USB 258a:010c). At your own risk.** Plug in the cable, start the app and press the button.
+It reads what is on the keyboard first, refuses anything that is not an AL66, and keeps a copy of the maker's
+firmware, which it can put back. Later versions go on from the Firmware page, and settings stay. An update that was
+cut short can be finished by starting the app again.
 
-`firmware-new/README.md` has the commands and what changed in each version. To rescue a keyboard that no longer
-answers, hold Esc while plugging it in, then flash again.
+To rescue a keyboard that no longer answers, hold Esc while plugging it in, then start the app.
 
-Flashing clears the stored settings. `tools/settings.py save FILE` before and `restore FILE` after keep them.
+Without the app: [sinowisp](https://github.com/carlossless/sinowisp) with its `yunzii-al66` profile; `firmware-new/README.md`
+has the commands and what changed in each version. That way clears the settings: `tools/settings.py` saves and restores them.
 
 ## The app
 
@@ -38,9 +39,9 @@ Flashing clears the stored settings. `tools/settings.py save FILE` before and `r
     cargo build --release
     ./target/release/keyboard
 
-On Linux the app needs permission to talk to the keyboard. In `/etc/udev/rules.d/70-al66-keyboard.rules`:
+`.github/workflows/app.yml` builds it for Windows, macOS and Linux.
 
-    KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"
+On Linux the app asks once for permission to use the keyboard and its update mode (a udev rule).
 
 App volume uses `pw-dump` and `wpctl` (PipeWire); monitor brightness uses `ddcutil`.
 
@@ -54,4 +55,4 @@ App volume uses `pw-dump` and `wpctl` (PipeWire); monitor brightness uses `ddcut
 
 ## Licence
 
-GPL-2.0, like SMK. The font in `app/assets` is under the SIL Open Font License.
+GPL-2.0, like SMK. The update protocol in `app/src/flash.rs` follows sinowisp (MIT). The font in `app/assets` is under the SIL Open Font License.

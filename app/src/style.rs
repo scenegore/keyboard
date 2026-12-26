@@ -207,6 +207,7 @@ pub enum Icon {
     Macros,
     Profiles,
     Typing,
+    Firmware,
 }
 
 fn draw_icon(ui: &Ui, icon: Icon, c: Pos2, color: Color32) {
@@ -234,6 +235,11 @@ fn draw_icon(ui: &Ui, icon: Icon, c: Pos2, color: Color32) {
         Icon::Macros => {
             paint.line(vec![c + vec2(-7.0, -5.0), c + vec2(-2.0, 0.0), c + vec2(-7.0, 5.0)], line);
             paint.line_segment([c + vec2(0.0, 5.0), c + vec2(7.0, 5.0)], line);
+        }
+        Icon::Firmware => {
+            paint.line_segment([c + vec2(0.0, -7.0), c + vec2(0.0, 3.0)], line);
+            paint.line(vec![c + vec2(-4.0, -1.0), c + vec2(0.0, 3.0), c + vec2(4.0, -1.0)], line);
+            paint.line_segment([c + vec2(-6.5, 7.0), c + vec2(6.5, 7.0)], line);
         }
         Icon::Typing => {
             paint.line_segment([c + vec2(0.0, -6.0), c + vec2(0.0, 6.0)], line);

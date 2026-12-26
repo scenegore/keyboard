@@ -12,10 +12,11 @@
 - `al66-smk-v10.hex`: side lights follow the keys next to them, or have their own colour, or are off. Flashed 2026-12-26, settings restored.
 - `al66-smk-v11.hex`: tells the app where the knob is, so the app's knob turns along. Flashed 2026-12-26, settings restored.
 - `al66-smk-v12.hex`: battery level, and sleep on battery after 5 idle minutes (0-60 in the app); any key wakes it. Never sleeps on the cable. Flashed 2026-12-26: battery level read, slept twice on 2.4G and woke without losing the first letter; the same over Bluetooth (slot 1), where keys and knob work. **Current.**
+- `al66-smk-v13.hex`: two Bluetooth names, "Keyboard 5.0" (low energy) and "Keyboard 3.0" (classic). The one inside the app (`../app/firmware/al66.hex`), put on with its Update button. Not on the keyboard yet.
 
 Run from this folder (needs sudo):
 
-    Flash:    sudo ../firmware-backup/sinowisp write -d yunzii-al66 al66-smk-v12.hex
+    Flash:    sudo ../firmware-backup/sinowisp write -d yunzii-al66 al66-smk-v13.hex
     Restore:  sudo ../firmware-backup/sinowisp write -d yunzii-al66 --format bin ../firmware-backup/al66-v1-restore.bin
     Rescue:   hold Esc while plugging in, then run either command.
 

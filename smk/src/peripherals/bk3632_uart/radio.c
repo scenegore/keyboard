@@ -85,7 +85,12 @@ typedef struct {
 
 extern volatile uint16_t systick_ticks;
 
-static const __code uint8_t radio_name[8] = {'K', 'e', 'y', 'b', 'o', 'a', 'r', 'd'};
+// one name per kind of Bluetooth: 0 is low energy, 1 is classic
+#define NAME_CHARS 12
+static const __code uint8_t radio_names[2][NAME_CHARS] = {
+    {'K', 'e', 'y', 'b', 'o', 'a', 'r', 'd', ' ', '5', '.', '0'},
+    {'K', 'e', 'y', 'b', 'o', 'a', 'r', 'd', ' ', '3', '.', '0'},
+};
 
 // shared with the interrupt
 static volatile uint8_t tx_buf[TX_SIZE];
@@ -293,9 +298,9 @@ static void tx_name(uint8_t which)
     tx_clear();
     tx_buf[1] = CMD_NAME;
     tx_buf[2] = which;
-    tx_buf[3] = sizeof(radio_name);
-    for (uint8_t i = 0; i < sizeof(radio_name); i++) {
-        tx_buf[4 + i] = radio_name[i];
+    tx_buf[3] = NAME_CHARS;
+    for (uint8_t i = 0; i < NAME_CHARS; i++) {
+        tx_buf[4 + i] = radio_names[which][i];
     }
     tx_start(NAME_LEN);
 }

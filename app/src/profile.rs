@@ -64,6 +64,28 @@ pub fn decode(s: &str) -> Result<(Light, Vec<u8>), String> {
     Ok((Light { effect, brightness, speed, color }, f.image))
 }
 
+/// The settings from just before an update, until they are back on the keyboard.
+fn waiting() -> Option<PathBuf> {
+    config_folder().map(|f| f.join("before-update.json"))
+}
+
+pub fn set_waiting(settings: Option<&(Light, Vec<u8>)>) -> Result<(), String> {
+    let path = waiting().ok_or("No folder to save in.")?;
+    match settings {
+        Some((light, image)) => std::fs::create_dir_all(path.parent().unwrap())
+            .and_then(|_| std::fs::write(path, encode(*light, image)))
+            .map_err(|e| format!("Your settings couldn't be saved first: {e}")),
+        None => {
+            let _ = std::fs::remove_file(path);
+            Ok(())
+        }
+    }
+}
+
+pub fn get_waiting() -> Option<(Light, Vec<u8>)> {
+    decode(&std::fs::read_to_string(waiting()?).ok()?).ok()
+}
+
 pub fn save(name: &str, light: Light, image: &[u8]) -> Result<(), String> {
     let dir = folder().ok_or("No folder to save in.")?;
     std::fs::create_dir_all(&dir)
