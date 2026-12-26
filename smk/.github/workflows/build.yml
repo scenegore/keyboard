@@ -1,0 +1,137 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  presets:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+    - uses: actions/checkout@v6
+    - id: list
+      run: echo "list=$(find cross-file -name '*_*.ini' -printf '%f\n' | sed 's/\.ini$//' | sort | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: presets
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: ${{ fromJSON(needs.presets.outputs.list) }}
+        buildtype: [debug, release]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+    - uses: cachix/install-nix-action@v31
+      with:
+        github_access_token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: cachix/cachix-action@v17
+      with:
+        name: smk
+        authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    - name: Setup
+      run: nix develop --command meson setup build --cross-file cross-file/${{ matrix.preset }}.ini -Dbuildtype=${{ matrix.buildtype }}
+    - name: Build
+      run: nix develop --command meson compile -C build
+    - name: Archive firmware
+      uses: actions/upload-artifact@v7
+      with:
+        name: smk-${{ matrix.preset }}-${{ matrix.buildtype }}
+        path: build/*.hex
+
+  examples:
+    strategy:
+      matrix:
+        buildtype: [debug, release]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+    - uses: cachix/install-nix-action@v31
+      with:
+        github_access_token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: cachix/cachix-action@v17
+      with:
+        name: smk
+        authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    - name: Setup
+      run: nix develop --command meson setup build --cross-file cross-file/sdcc-mcs51.ini -Dbuildtype=${{ matrix.buildtype }}
+    - name: Build library examples
+      run: nix develop --command meson compile -C build examples
+
+  sim-tests:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+    - uses: cachix/install-nix-action@v31
+      with:
+        github_access_token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: cachix/cachix-action@v17
+      with:
+        name: smk
+        authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    - name: Setup
+      run: nix develop --command meson setup build --cross-file cross-file/nuphy-air60_default.ini
+    - name: Build firmware (nuphy-air60)
+      run: nix develop --command meson compile -C build
+    - name: Run simulator tests
+      run: nix develop --command meson test -C build sim-tests --print-errorlogs
+    - name: Upload meson testlog on failure
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: sim-tests-testlog
+        path: build/meson-logs/testlog.txt
+
+  smk-console:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/smk-console
+    steps:
+    - uses: actions/checkout@v6
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy, rustfmt
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: tools/smk-console
+    - name: Format
+      run: cargo fmt --check
+    - name: Lint
+      run: cargo clippy --all-targets -- -D warnings
+    - name: Build
+      run: cargo build --release
+
+  format-check:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+    - uses: cachix/install-nix-action@v31
+      with:
+        github_access_token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: cachix/cachix-action@v17
+      with:
+        name: smk
+        authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    - name: Setup
+      run: nix develop --command meson setup build --cross-file cross-file/sdcc-mcs51.ini
+    - name: Lint
+      run: nix develop --command ninja -C build clang-format-check
+    - name: Lint meson
+      run: nix develop --command meson format -c meson.format --check-only --recursive src meson.build meson.options
+
