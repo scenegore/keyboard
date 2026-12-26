@@ -160,7 +160,10 @@ fn update(api: &mut HidApi, target: Target, settings: Option<(Light, Vec<u8>)>, 
         match flash::write(&port, &new, &|t| say("Writing", 0.2 + t * 0.6)) {
             Ok(()) => break,
             Err(e) if tries == 3 => return Err(format!("{e} It is safe to try again.")),
-            Err(_) => port = flash::enter(api, VENDOR, PRODUCT)?,
+            Err(_) => {
+                drop(port); // it can only be open once
+                port = flash::enter(api, VENDOR, PRODUCT)?;
+            }
         }
     }
     let _ = flash::set_started(false);

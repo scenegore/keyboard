@@ -27,28 +27,6 @@ pub trait Port {
     fn get(&self, data: &mut [u8]) -> Result<usize, String>;
 }
 
-/// Windows gives each kind of report its own handle; elsewhere both are the same.
-pub struct Usb {
-    command: HidDevice,
-    transfer: Option<HidDevice>,
-}
-
-impl Usb {
-    fn pick(&self, id: u8) -> &HidDevice {
-        self.transfer.as_ref().filter(|_| id == TRANSFER).unwrap_or(&self.command)
-    }
-}
-
-impl Port for Usb {
-    fn send(&self, data: &[u8]) -> Result<(), String> {
-        self.pick(data[0]).send_feature_report(data).map_err(|_| LOST.into())
-    }
-
-    fn get(&self, data: &mut [u8]) -> Result<usize, String> {
-        self.pick(data[0]).get_feature_report(data).map_err(|_| LOST.into())
-    }
-}
-
 /// Which feature reports a device has, from its report descriptor.
 fn feature_reports(d: &[u8]) -> Vec<u8> {
     let (mut found, mut id, mut i) = (Vec::new(), 0, 0);
@@ -82,15 +60,91 @@ fn open(api: &HidApi, vendor: u16, products: &[u16], interface: i32, report: u8)
     })
 }
 
-pub fn loader_present(api: &HidApi) -> bool {
-    api.device_list().any(|d| d.vendor_id() == LOADER.0 && LOADER.1.contains(&d.product_id()))
+/// Linux makes no hidraw device for the bootloader, because it has no input endpoint, so there this
+/// talks to it over plain USB.
+#[cfg(target_os = "linux")]
+mod loader {
+    use super::{LOADER, LOST, Port};
+    use hidapi::HidApi;
+    use nusb::MaybeFuture;
+    use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
+    use std::time::Duration;
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+    const FEATURE: u16 = 0x300;
+
+    pub struct Usb(nusb::Interface);
+
+    impl Port for Usb {
+        fn send(&self, data: &[u8]) -> Result<(), String> {
+            let set = ControlOut { control_type: ControlType::Class, recipient: Recipient::Interface, request: 9, value: FEATURE | data[0] as u16, index: 0, data };
+            self.0.control_out(set, PATIENCE).wait().map_err(|_| LOST.into())
+        }
+
+        fn get(&self, data: &mut [u8]) -> Result<usize, String> {
+            let get = ControlIn { control_type: ControlType::Class, recipient: Recipient::Interface, request: 1, value: FEATURE | data[0] as u16, index: 0, length: data.len() as u16 };
+            let got = self.0.control_in(get, PATIENCE).wait().map_err(|_| LOST.to_string())?;
+            if got.len() != data.len() {
+                return Err("The keyboard sent too little.".into());
+            }
+            data.copy_from_slice(&got);
+            Ok(got.len())
+        }
+    }
+
+    fn find() -> Option<nusb::DeviceInfo> {
+        nusb::list_devices().wait().ok()?.find(|d| d.vendor_id() == LOADER.0 && LOADER.1.contains(&d.product_id()))
+    }
+
+    pub fn loader_present(_: &HidApi) -> bool {
+        find().is_some()
+    }
+
+    pub fn open_loader(_: &HidApi) -> Option<Usb> {
+        find()?.open().wait().ok()?.claim_interface(0).wait().ok().map(Usb)
+    }
 }
 
-fn open_loader(api: &HidApi) -> Option<Usb> {
-    let command = open(api, LOADER.0, &LOADER.1, 0, COMMAND)?;
-    let transfer = if cfg!(windows) { Some(open(api, LOADER.0, &LOADER.1, 0, TRANSFER)?) } else { None };
-    Some(Usb { command, transfer })
+#[cfg(not(target_os = "linux"))]
+mod loader {
+    use super::{COMMAND, LOADER, LOST, Port, TRANSFER, open};
+    use hidapi::{HidApi, HidDevice};
+
+    /// Windows gives each kind of report its own handle; elsewhere both are the same.
+    pub struct Usb {
+        command: HidDevice,
+        transfer: Option<HidDevice>,
+    }
+
+    impl Usb {
+        fn pick(&self, id: u8) -> &HidDevice {
+            self.transfer.as_ref().filter(|_| id == TRANSFER).unwrap_or(&self.command)
+        }
+    }
+
+    impl Port for Usb {
+        fn send(&self, data: &[u8]) -> Result<(), String> {
+            self.pick(data[0]).send_feature_report(data).map_err(|_| LOST.into())
+        }
+
+        fn get(&self, data: &mut [u8]) -> Result<usize, String> {
+            self.pick(data[0]).get_feature_report(data).map_err(|_| LOST.into())
+        }
+    }
+
+    pub fn loader_present(api: &HidApi) -> bool {
+        api.device_list().any(|d| d.vendor_id() == LOADER.0 && LOADER.1.contains(&d.product_id()))
+    }
+
+    pub fn open_loader(api: &HidApi) -> Option<Usb> {
+        let command = open(api, LOADER.0, &LOADER.1, 0, COMMAND)?;
+        let transfer = if cfg!(windows) { Some(open(api, LOADER.0, &LOADER.1, 0, TRANSFER)?) } else { None };
+        Some(Usb { command, transfer })
+    }
 }
+
+pub use loader::{Usb, loader_present};
+use loader::open_loader;
 
 /// Asks the running firmware, ours or the maker's, to hand over to the bootloader, and opens that.
 pub fn enter(api: &mut HidApi, vendor: u16, product: u16) -> Result<Usb, String> {
@@ -114,10 +168,10 @@ pub fn enter(api: &mut HidApi, vendor: u16, product: u16) -> Result<Usb, String>
 #[cfg(target_os = "linux")]
 mod access {
     const FILE: &str = "/etc/udev/rules.d/70-al66-keyboard.rules";
-    const SCRIPT: &str = r#"printf '%s\n' 'KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"' 'KERNEL=="hidraw*", ATTRS{idVendor}=="0603", ATTRS{idProduct}=="1020|1021", TAG+="uaccess"' > /etc/udev/rules.d/70-al66-keyboard.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw --action=add"#;
+    const SCRIPT: &str = r#"printf '%s\n' 'KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"' 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0603", ATTR{idProduct}=="1020|1021", TAG+="uaccess"' > /etc/udev/rules.d/70-al66-keyboard.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw --action=add && udevadm trigger --subsystem-match=usb --attr-match=idVendor=0603 --action=add && udevadm settle"#;
 
     pub fn missing() -> bool {
-        !std::fs::read_to_string(FILE).is_ok_and(|s| s.contains("1020|1021"))
+        !std::fs::read_to_string(FILE).is_ok_and(|s| s.contains(r#"SUBSYSTEM=="usb""#))
     }
 
     /// Asks for the password in the desktop's own window.
@@ -170,7 +224,7 @@ fn read(port: &impl Port, progress: &dyn Fn(f32)) -> Result<Vec<u8>, String> {
 
 /// What is on the keyboard now, in the form `write` takes.
 pub fn backup(port: &impl Port, progress: &dyn Fn(f32)) -> Result<Vec<u8>, String> {
-    command(port, b'U')?; // or it would only show an empty reset vector
+    command(port, b'U')?; // or it would only show the start of the bootloader, again and again
     read(port, progress)
 }
 
@@ -399,5 +453,18 @@ mod tests {
     fn knows_the_original_file() {
         let f = std::fs::read(std::env::var("AL66_ORIGINAL").unwrap()).unwrap();
         assert!(is_original(&f));
+    }
+
+    /// Writes nothing. For a keyboard that is in update mode already.
+    #[test]
+    #[ignore = "needs a keyboard in update mode"]
+    fn reads_a_real_keyboard() {
+        let port = open_loader(&HidApi::new().unwrap()).expect("no way in");
+        let there = backup(&port, &|_| {}).unwrap();
+        eprintln!("ours {} original {}", is_ours(&there), is_original(&there));
+        if let Ok(to) = std::env::var("AL66_SAVE") {
+            std::fs::write(to, &there).unwrap();
+        }
+        check(&there).unwrap();
     }
 }
