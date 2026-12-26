@@ -43,7 +43,8 @@ has the commands and what changed in each version. That way clears the settings:
 
 `.github/workflows/app.yml` builds it for Windows, macOS and Linux.
 
-Ready-made downloads, will be under [Releases](https://github.com/scenegore/keyboard/releases).
+Ready-made downloads are under [Releases](https://github.com/scenegore/keyboard/releases). They are not signed, so
+Windows may need "More info", "Run anyway", and macOS "Open Anyway" under Privacy & Security in its settings.
 When it starts, the app asks GitHub whether a newer version is out. It sends nothing about you or the keyboard.
 
 On Linux the app asks once for permission to use the keyboard and its update mode (a udev rule).
