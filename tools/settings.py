@@ -1,7 +1,7 @@
 """settings.py save FILE | restore FILE | finder A|B|C|D|off | sides COL,ROW ...   (needs sudo; the lights shown by finder are not stored)"""
 import json,sys
 args=sys.argv[1:]; exec(open(__file__.rsplit("/",1)[0]+"/usb_fixes.py").read().split("SEC=")[0])
-OLD=1192; CAPS=(3*17+0)*2; SIDE=1208
+OLD=1192; SIDE=1208
 info=retry(1)[4:]; SIZE=info[13]|info[14]<<8
 def image(): return b"".join(bytes(retry(2,o&255,o>>8)[4:28]) for o in range(0,SIZE,24))[:SIZE]
 def write(at,data):
@@ -24,7 +24,6 @@ if args[0]=="save":
     json.dump(dict(version=1,light=list(info[8:12]),image=list(image())),open(args[1],"x")); print("saved",SIZE,"bytes; light",list(info[8:12]))
 elif args[0]=="restore":
     f=json.load(open(args[1])); new=bytearray(image()); new[:len(f["image"])]=bytes(f["image"])
-    if new[CAPS]==0x4d: new[CAPS]=0x39; print("End on Caps Lock was the old default: now Caps Lock")
     now=image(); [write(i,new[i:i+1]) for i in range(SIZE) if new[i]!=now[i]]
     assert retry(6,*f["light"])[3]==0; store(bytes(new))
 elif args[0]=="finder":

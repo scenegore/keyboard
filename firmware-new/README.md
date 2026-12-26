@@ -9,8 +9,8 @@
 - `al66-smk-v7.hex`: v6 with three USB fixes that `../tools/usb_fixes.py` can switch on and off to compare, and recovery from hangs. Flashed 2026-12-26: clearing OVERIF cures the lost answers (7132 of 7132 with it and recovery on), but v7 starts with it off.
 - `al66-smk-v8.hex`: v7 with those fixes on from the start. Flashed 2026-12-26; the app saved, reconnected and read back correctly.
 - `al66-smk-v9.hex`: Caps Lock by default, knob double press, hold, clicks per step and fast turns, side lights (once `../tools/settings.py finder` has located them). Needed by the redesigned app. Flashing clears stored settings: `../tools/settings.py save` first, `restore` after. Flashed 2026-12-26.
-- `al66-smk-v10.hex`: side lights follow the keys next to them, or have their own colour, or are off. Flashed 2026-12-26, settings restored. **Current.**
-- `al66-smk-v11.hex`: tells the app where the knob is, so the app's knob turns along. Not flashed yet.
+- `al66-smk-v10.hex`: side lights follow the keys next to them, or have their own colour, or are off. Flashed 2026-12-26, settings restored.
+- `al66-smk-v11.hex`: tells the app where the knob is, so the app's knob turns along. Flashed 2026-12-26, settings restored. **Current.**
 
 Run from this folder (needs sudo):
 
