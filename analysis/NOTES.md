@@ -88,3 +88,7 @@ Status LED column 6, row 5 [0692]; it shows link state (fast blink pairing, slow
 - USB, its regulator, PLL and oscillator off, then SUSLO 55, PCON 02. After waking P0.2 is held low for 20 ms before talking to the radio.
 - Stock also forces this sleep when the battery reading stays under 0x2E1 (10%) without a cable. v12 does not.
 - Confirmed on the keyboard with v12: status answers with state 3 and a battery level; slept twice, a key and first letters came through; P7.7 went low on the cable after battery use (charging).
+
+## Bluetooth, on the keyboard with v12 (2026-12-26)
+- Pairing shows a classic HID device (3554:FA08) and a low-energy one (3554:FA07, with a battery service). The low-energy address looks new each time pairing starts, so old attempts linger in the computer's list.
+- Two sleeps over the classic link: the owner saw no letters lost.
