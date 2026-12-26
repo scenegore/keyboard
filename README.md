@@ -1,6 +1,8 @@
-# Yunzii AL66 V1: open firmware and app
+# Keyboard
 
-Custom firmware for the **Yunzii AL66 V1**, and a small, fast app to set it up. The V1 has a SinoWealth 8051
+For the **Yunzii AL66 V1** only.
+
+Custom firmware for it, and a small, fast app to set it up. The V1 has a SinoWealth 8051
 chip (BYK916, an SH68F90A), which QMK can't run on, so this is a port of [SMK](https://github.com/carlossless/smk).
 
 ![Lights](docs/lights.png)
@@ -41,6 +43,9 @@ has the commands and what changed in each version. That way clears the settings:
 
 `.github/workflows/app.yml` builds it for Windows, macOS and Linux.
 
+Ready-made downloads, will be under [Releases](https://github.com/scenegore/keyboard/releases).
+When it starts, the app asks GitHub whether a newer version is out. It sends nothing about you or the keyboard.
+
 On Linux the app asks once for permission to use the keyboard and its update mode (a udev rule).
 
 App volume uses `pw-dump` and `wpctl` (PipeWire); monitor brightness uses `ddcutil`.
@@ -55,4 +60,4 @@ App volume uses `pw-dump` and `wpctl` (PipeWire); monitor brightness uses `ddcut
 
 ## Licence
 
-GPL-2.0, like SMK. The update protocol in `app/src/flash.rs` follows sinowisp (MIT). The font in `app/assets` is under the SIL Open Font License.
+Not connected to Yunzii. GPL-2.0, like SMK. The update protocol in `app/src/flash.rs` follows sinowisp (MIT). The font in `app/assets` is under the SIL Open Font License.

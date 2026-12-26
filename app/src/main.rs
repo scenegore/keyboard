@@ -7,6 +7,7 @@ mod desktop;
 mod device;
 mod flash;
 mod profile;
+mod release;
 mod style;
 mod typing;
 mod volume;
@@ -66,6 +67,8 @@ struct App {
     flashing: Option<(&'static str, f32)>,
     flash_note: String,
     has_original: Option<bool>,
+    new_app: Option<String>,
+    news: Option<Receiver<String>>,
 }
 
 fn main() -> eframe::Result {
@@ -141,6 +144,11 @@ impl App {
             flashing: None,
             flash_note: String::new(),
             has_original: None,
+            new_app: None,
+            news: demo.is_none().then(|| {
+                let wake = ctx.clone();
+                release::look(move || wake.request_repaint())
+            }),
         };
         if let Some(page) = demo {
             app.demo(&page);
@@ -179,7 +187,10 @@ impl App {
             "macros" => Page::Macros,
             "knob" => Page::Knob,
             "profiles" => Page::Profiles,
-            "firmware" => Page::Firmware,
+            "firmware" => {
+                self.new_app = Some("1.1".into());
+                Page::Firmware
+            }
             "flashing" => {
                 self.flashing = Some(("Writing", 0.45));
                 Page::Firmware
@@ -230,6 +241,9 @@ impl App {
     }
 
     fn listen(&mut self) {
+        if let Some(v) = self.news.as_ref().and_then(|n| n.try_recv().ok()) {
+            self.new_app = Some(v);
+        }
         while let Ok(e) = self.events.try_recv() {
             match e {
                 Event::Connected(info, image) => {
@@ -280,7 +294,7 @@ impl App {
             (Page::Macros, Icon::Macros, "Macros"),
             (Page::Profiles, Icon::Profiles, "Profiles"),
             (Page::Typing, Icon::Typing, "Typing test"),
-            (Page::Firmware, Icon::Firmware, if self.problem.is_none() && self.info.firmware < flash::VERSION { "Update ready" } else { "Firmware" }),
+            (Page::Firmware, Icon::Firmware, if self.new_app.is_some() || (self.problem.is_none() && self.info.firmware < flash::VERSION) { "Update ready" } else { "Firmware" }),
         ];
         if style::nav(ui, &mut self.page, &entries) {
             self.page_since = ui.input(|i| i.time);
@@ -906,6 +920,14 @@ impl App {
 
     fn firmware_page(&mut self, ui: &mut Ui) {
         self.title(ui, "Firmware", false);
+        if let Some(v) = &self.new_app {
+            let help = format!("You have {}. New firmware comes with the app.", env!("CARGO_PKG_VERSION"));
+            card(ui, &format!("Version {v} of this app is out"), &help, |ui| {
+                if ui.button("Download").clicked() {
+                    release::open_page();
+                }
+            });
+        }
         let there = self.info.firmware;
         let help = "Keep the cable in. It takes about half a minute, and your settings stay.";
         card(ui, if there < flash::VERSION { "An update is ready" } else { "Up to date" }, help, |ui| {
@@ -973,6 +995,7 @@ impl App {
                 Problem::NoAccess if ui.button("Allow").clicked() => {
                     std::thread::spawn(flash::grant);
                 }
+                Problem::NewerFirmware if ui.button("Download").clicked() => release::open_page(),
                 Problem::OldFirmware if ui.button("Install the new firmware").clicked() => self.flash(device::Target::Ours),
                 Problem::Halfway if ui.button("Finish it").clicked() => self.flash(device::Target::Ours),
                 _ => {}
