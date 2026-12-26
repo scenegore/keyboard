@@ -1,11 +1,13 @@
 // Radio module on EUART0, ~261 kbaud. Protocol read out of the Yunzii AL66 V1 stock firmware.
 //
 // Every packet is 01, command, payload, checksum, where the checksum is 0x55 minus the sum of
-// the bytes before it. The radio reports back with 02 06 00 LOCKS LINK STATE BATT_LO BATT_HI ? CK.
+// the bytes before it. The radio answers each with 02, the command and four bytes, except that
+// command 06 asks for its status: 02 06 00 LOCKS LINK STATE BATT_LO BATT_HI ? CK.
 #include "radio.h"
 #include "sfr.h"
 #include "interrupts.h"
 #include "keyboard.h"
+#include "watchdog.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -15,8 +17,10 @@
 #define CMD_LINK     0x01
 #define CMD_KEYBOARD 0x02
 #define CMD_EXTRA    0x03
+#define CMD_STATUS   0x06
 #define CMD_NAME     0x09
 #define CMD_LINGER   0x0B
+#define CMD_TIMEOUT  0x0C
 #define CMD_BATTERY  0x0D
 #define CMD_USB      0x0E
 
@@ -42,6 +46,19 @@
 // a release is said again after this long, twice: a lost one would leave the key repeating
 #define REPEAT_TICKS TICKS_MS(25)
 #define REPEATS      2
+
+// Asking for the status. A dozing radio misses the first time, so it is asked again; but once
+// connected it is only asked while awake from typing, never woken for this.
+#define ASK_SEARCHING TICKS_MS(1000)
+#define ASK_CONNECTED 24000u // 10 s
+#define ASK_AGAIN     TICKS_MS(100)
+#define ASK_TRIES     3
+
+// said by the stock firmware before it sleeps, probably seconds
+#define SLEEP_TIMEOUT_HI 0x07
+#define SLEEP_TIMEOUT_LO 0x08
+
+#define ROUSE_TICKS TICKS_MS(20) // the line held low after our own sleep, as the stock firmware does
 
 #define WAKE_IDLE_S  3
 #define WAKE_WAIT_MS 40
@@ -102,6 +119,12 @@ static uint16_t wake_wait;
 static bool     waking;
 static uint16_t wake_at;
 
+static bool     rousing;
+static uint16_t rouse_at;
+
+static uint16_t ask_at;
+static uint8_t  ask_tries; // left for the question that is open, or 0
+
 static uint8_t  last_keys[EVENT_SIZE];
 static uint8_t  repeats;
 static uint16_t repeat_at;
@@ -145,7 +168,7 @@ static uint16_t now_ticks(void)
     return t;
 }
 
-void radio_init(void)
+static void uart_start(void)
 {
     IEN1 &= (uint8_t)~_ES0;
 
@@ -159,9 +182,17 @@ void radio_init(void)
     RI    = 0;
     PCON |= _SSTAT; // SCON's top bits become error flags
 
-    tx_busy     = false;
-    rx_len      = 0;
-    rx_seen     = 0;
+    tx_busy = false;
+    rx_len  = 0;
+    rx_seen = 0;
+
+    // a byte lands every 38 us while a key sweep takes 320 us: this must interrupt the tick
+    IPH1 |= _ES0;
+    IEN1 |= _ES0;
+}
+
+void radio_init(void)
+{
     queue_head  = 0;
     queue_count = 0;
     booted      = false;
@@ -177,11 +208,11 @@ void radio_init(void)
     trace_ready = false;
     trace_status     = 0xFF;
     radio_trace_head = 0;
+    ask_at           = 0;
+    ask_tries        = 0;
+    rousing          = false;
     radio_set_wake(WAKE_IDLE_S, WAKE_WAIT_MS);
-
-    // a byte lands every 38 us while a key sweep takes 320 us: this must interrupt the tick
-    IPH1 |= _ES0;
-    IEN1 |= _ES0;
+    uart_start();
 }
 
 void radio_uart_interrupt_handler(void) __interrupt(_INT_EUART0)
@@ -443,9 +474,10 @@ static void rx_status(const uint8_t *f)
         trace(RADIO_TRACE_STATUS, seen);
     }
 
+    ask_tries = 0;
     battery_update((uint16_t)((uint16_t)f[7] << 8 | f[6]));
 
-    if (f[4] == want_link) {
+    if (f[4] == want_link && (f[5] != RADIO_STATE_NONE || want_link == RADIO_LINK_USB)) {
         link_at    = now_ticks();
         link_state = f[5];
         if (want_link != RADIO_LINK_USB) {
@@ -457,6 +489,87 @@ static void rx_status(const uint8_t *f)
         link_state = RADIO_STATE_NONE;
         todo |= (want_link == RADIO_LINK_USB) ? TODO_USB : TODO_LINK;
     }
+}
+
+// True when it is time to ask for the status.
+static bool ask_due(void)
+{
+    const uint16_t since = (uint16_t)(now_ticks() - ask_at);
+
+    if (ask_tries) {
+        if (since < ASK_AGAIN) {
+            return false;
+        }
+        return --ask_tries != 0;
+    }
+
+    if (want_link != RADIO_LINK_USB && link_state != RADIO_STATE_CONNECTED) {
+        if (since < ASK_SEARCHING) {
+            return false;
+        }
+    } else if (since < ASK_CONNECTED || (want_link != RADIO_LINK_USB && quiet_s >= WAKE_IDLE_S)) {
+        return false;
+    }
+    ask_tries = ASK_TRIES;
+    return true;
+}
+
+static void pause_ms(uint8_t ms)
+{
+    const uint16_t from = now_ticks();
+
+    while ((uint16_t)(now_ticks() - from) < TICKS_MS(ms)) {
+        watchdog_kick();
+    }
+}
+
+static void tx_settle(void)
+{
+    for (uint8_t i = 0; i < 10 && !tx_ready(); i++) {
+        pause_ms(3);
+    }
+}
+
+void radio_sleep(void)
+{
+    const bool connected = link_state == RADIO_STATE_CONNECTED;
+
+    // the first one only wakes it
+    tx_settle();
+    tx_short(CMD_STATUS, 0, 0);
+    pause_ms(WAKE_WAIT_MS);
+
+    if (connected) {
+        tx_settle();
+        tx_short(CMD_TIMEOUT, SLEEP_TIMEOUT_HI, SLEEP_TIMEOUT_LO);
+        pause_ms(20);
+    }
+    tx_settle();
+    tx_short(CMD_LINGER, connected ? 0 : 1, 0);
+    pause_ms(20);
+
+    // the line's pull-up holds it at rest
+    IEN1 &= (uint8_t)~_ES0;
+    SCON  = 0;
+    SBRTH = 0;
+}
+
+void radio_wake(void)
+{
+    uart_start();
+
+    RADIO_WAKE = 0;
+    P0CR |= _P0_2;
+    RADIO_WAKE = 0; // until the next packet has gone out
+    rousing    = true;
+    rouse_at   = now_ticks();
+
+    link_state = RADIO_STATE_NONE; // to be asked
+    link_at    = now_ticks();
+    ask_tries  = 0;
+    ask_at     = now_ticks() - ASK_SEARCHING + 2 * ASK_AGAIN; // a key goes first
+    waking     = false;
+    quiet_s    = 255;
 }
 
 static void rx_task(void)
@@ -528,6 +641,13 @@ void radio_task(void)
         trace(RADIO_TRACE_READY, ready);
     }
 
+    if (rousing) {
+        if ((uint16_t)(now_ticks() - rouse_at) < ROUSE_TICKS) {
+            return;
+        }
+        rousing = false;
+    }
+
     if (!tx_ready()) {
         return;
     }
@@ -573,5 +693,8 @@ void radio_task(void)
     } else if ((todo & TODO_BATTERY) && want_link != RADIO_LINK_USB) {
         todo &= (uint8_t)~TODO_BATTERY;
         tx_short(CMD_BATTERY, battery, 0);
+    } else if (ask_due()) {
+        ask_at = now_ticks();
+        tx_short(CMD_STATUS, 0, 0);
     }
 }

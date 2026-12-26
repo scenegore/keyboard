@@ -150,7 +150,7 @@ impl App {
         ];
         self.problem = None;
         let effect = if page == "lights" { PER_KEY } else { SOLID };
-        self.info = Info { mode: 1, battery: Some(82), firmware: 9, light: Light { effect, brightness: 4, speed: 1, color: 0 } };
+        self.info = Info { mode: 1, battery: Some(82), charging: true, firmware: 12, light: Light { effect, brightness: 4, speed: 1, color: 0 } };
         for (cap, code) in board::caps().iter().zip(KEYS.concat()) {
             let Slot::Key(c, r) = cap.slot else { continue };
             self.image[board::code_at(0, cap.slot)..][..2].copy_from_slice(&code.to_le_bytes());
@@ -159,7 +159,7 @@ impl App {
         for (slot, code) in [(board::KNOB_PRESS, 0xa8u16), (Slot::KnobRight, volume::UP), (Slot::KnobLeft, volume::DOWN), (Slot::KnobDouble, 0xab)] {
             self.image[board::code_at(0, slot)..][..2].copy_from_slice(&code.to_le_bytes());
         }
-        for (at, v) in [(board::KNOB_CLICKS, 1), (board::KNOB_BOOST, 2), (board::DOUBLE_TIME, 25), (board::HOLD_TIME, 40), (board::SIDE_MODE, 1), (board::SIDE + 4, 0)] {
+        for (at, v) in [(board::KNOB_CLICKS, 1), (board::KNOB_BOOST, 2), (board::DOUBLE_TIME, 25), (board::HOLD_TIME, 40), (board::SIDE_MODE, 1), (board::SLEEP, 5), (board::SIDE + 4, 0)] {
             self.image[at] = v;
         }
         self.image[board::step_at(0, 0)..][..4].copy_from_slice(&[2, 11, 0, 12]);
@@ -264,7 +264,7 @@ impl App {
                 "Not connected".to_owned()
             } else {
                 let mode = ["Cable", "2.4G", "Bluetooth"].get(self.info.mode as usize).copied().unwrap_or("");
-                self.info.battery.map_or(mode.to_owned(), |b| format!("{mode}   {b}%"))
+                self.info.battery.map_or(mode.to_owned(), |b| format!("{mode}   {b}%{}", if self.info.charging { " charging" } else { "" }))
             };
             let (space, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
             let t = ease(ui.ctx(), Id::unique("connected"), connected, 0.3);
@@ -720,6 +720,7 @@ impl App {
                 let minutes = |v: f64| if v == 0.0 { "never".into() } else { format!("{v} min") };
                 self.number(ui, "Off when idle, battery", board::DARK_BATTERY, 0..=30, minutes);
                 self.number(ui, "Off when idle, cable", board::DARK_CABLE, 0..=30, minutes);
+                self.number(ui, "Sleep when idle, battery", board::SLEEP, 0..=60, minutes);
             });
             card(&mut cols[1], "Sides", "", |ui| {
                 {

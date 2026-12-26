@@ -13,6 +13,8 @@
 extern void backlight_key(uint16_t keycode);
 extern void indicators_set_idle(bool idle);
 extern void config_task(void);
+extern void kb_sleep(void);
+extern uint8_t matrix[MATRIX_COLS];
 
 #define LAYER_WIN 0
 #define LAYER_MAC 1
@@ -55,6 +57,8 @@ static uint16_t held_since;
 
 static uint8_t  idle_seconds;
 static uint8_t  idle_minutes;
+static uint8_t  awake_seconds;
+uint8_t         kb_sleeps; // for the settings app
 
 static uint8_t  macro; // playing, or MACRO_NONE
 static uint8_t  macro_step;
@@ -175,10 +179,28 @@ uint8_t kb_mode(void)
     return mode;
 }
 
+// On battery, and never with anything held down. Woken by something that was no key after all, it
+// goes back to sleep in a moment.
+static bool sleep_due(void)
+{
+    if (cable || KB_VBUS_SENSE || store.sleep_minutes == 0 || idle_minutes < store.sleep_minutes || awake_seconds < 2 || macro != MACRO_NONE) {
+        return false;
+    }
+    for (uint8_t c = 0; c < MATRIX_COLS; c++) {
+        if (matrix[c]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void idle_task(void)
 {
     if ((uint16_t)(ticks() - second_at) >= TICKS_PER_SECOND) {
         second_at += TICKS_PER_SECOND;
+        if (awake_seconds < 255) {
+            awake_seconds++;
+        }
         if (++idle_seconds >= 60) {
             idle_seconds = 0;
             if (idle_minutes < 255) {
@@ -189,6 +211,14 @@ static void idle_task(void)
 
     const uint8_t limit = cable ? store.dark_cable : store.dark_battery;
     indicators_set_idle(limit != 0 && idle_minutes >= limit);
+
+    if (sleep_due()) {
+        indicators_set_idle(true); // stays dark unless a key turns up
+        kb_sleep();
+        kb_sleeps++;
+        second_at     = ticks();
+        awake_seconds = 0;
+    }
 }
 
 static void idle_reset(void)
@@ -275,6 +305,8 @@ void kb_init(void)
     idle_seconds = 0;
     idle_minutes = 0;
     second_at    = 0;
+    awake_seconds = 0;
+    kb_sleeps    = 0;
 
     cable             = KB_VBUS_SENSE;
     cable_count       = 0;

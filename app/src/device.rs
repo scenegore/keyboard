@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 const VENDOR: u16 = 0x258a;
 const PRODUCT: u16 = 0x010c;
-const PROTOCOL: u8 = 3;
+const PROTOCOL: u8 = 4;
 /// Changes reach the keyboard at once; they are written to its flash after this much calm.
 const SETTLE: Duration = Duration::from_millis(900);
 
@@ -23,6 +23,7 @@ pub struct Light {
 pub struct Info {
     pub mode: u8,
     pub battery: Option<u8>,
+    pub charging: bool,
     pub firmware: u8,
     pub light: Light,
 }
@@ -137,6 +138,7 @@ impl Link {
         Ok((result == 0 && d[0] == PROTOCOL && u16::from_le_bytes([d[13], d[14]]) as usize == SIZE).then(|| Info {
             mode: d[1],
             battery: (d[4] <= 100).then_some(d[4]),
+            charging: d[17] != 0,
             firmware: d[12],
             light: Light { effect: d[8], brightness: d[9], speed: d[10], color: d[11] },
         }))

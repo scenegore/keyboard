@@ -2,7 +2,7 @@
 
 pub const COLS: usize = 17;
 pub const ROWS: usize = 6;
-pub const SIZE: usize = 1236;
+pub const SIZE: usize = 1238;
 pub const MACROS: usize = 8;
 pub const STEPS: usize = 16;
 
@@ -22,6 +22,7 @@ pub const HOLD_TIME: usize = 1207;
 pub const SIDE: usize = 1208;
 pub const SIDE_MODE: usize = 1232;
 pub const SIDE_COLOR: usize = 1233;
+pub const SLEEP: usize = 1236;
 
 /// Width of the drawing, in key units.
 pub const WIDTH: f32 = 16.0;
@@ -115,6 +116,6 @@ mod tests {
         assert_eq!(step_at(7, 15) + 2, SOLID);
         assert_eq!(DARK_CABLE + 1, code_at(0, Slot::KnobDouble));
         assert_eq!(code_at(2, Slot::KnobHold) + 2, KNOB_CLICKS);
-        assert_eq!(SIDE_COLOR + 3, SIZE);
+        assert_eq!((SIDE_COLOR + 3, SLEEP + 2), (SLEEP, SIZE));
     }
 }

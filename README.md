@@ -16,9 +16,9 @@ chip (BYK916, an SH68F90A), which QMK can't run on, so this is a port of [SMK](h
 - Knob for the volume of chosen apps only, or the brightness of separate monitors (Linux with GNOME for now)
 - Per-key colours, effects, and side lights that follow the keys next to them
 - 8 macros, profiles, a typing test
-- Cable and the 2.4G dongle. The status lights stay off
+- Cable and the 2.4G dongle, battery level, and sleep on battery (any key wakes it). The status lights stay off
 
-Not done yet: battery level, battery sleep mode, Bluetooth testing, flashing from the app. The app is written to
+Not done yet: Bluetooth testing, flashing from the app. The app is written to
 build on Windows and macOS too, but has only been tried on Linux.
 
 ## Flashing

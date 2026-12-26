@@ -47,7 +47,7 @@ To the radio (total length in brackets):
 - 01 02 MODS K1..K5 00 BITMAP[16] + 4 more bytes, ck [30]: keyboard. Bitmap bit = HID usage, LSB first [4CEE]
 - 01 03 CONS_LO CONS_HI SYSTEM + 7 bytes (09A8..), ck [13]: media/system/other [4D9A]
 - 01 04 N .. ck [6]: 2 = factory reset, 3 = sent on a 0x1F40-tick timer or while 2A.4 is set [B8FF]
-- 01 05 / 01 06: not called / called once at 490E. 01 08 + 19 bytes [23]: vendor report to the PC software
+- 01 05 / 01 06: not called / 01 06 [6] asks for the status frame (polled at 490E); the answer is 02 06 .... 01 08 + 19 bytes [23]: vendor report to the PC software
 - 01 09 WHICH LEN name.. ck [32]: Bluetooth names, sent at boot. WHICH 0 = "AL66 5.0", 1 = "AL66 3.0" [A2DD]
 - 01 0B N [6]: 1 or 0 before sleep, 0 when going to USB. 01 0C HI LO [6]: 0708 before sleep. 01 0D PCT [6]: battery %
 - 01 0E [6]: go to USB mode (then 01 0B 00) [ED22]
@@ -68,7 +68,7 @@ Status LED column 6, row 5 [0692]; it shows link state (fast blink pairing, slow
 - A dummy packet 10 ms ahead is not enough, 20 ms is (2 of 2 each); 40 and 60 ms also fine. Same after 10-60 s idle.
 - The first tap after flashing/boot was lost even with the wake-up. Longer idles than 60 s not measured.
 - P4.7 low means the radio is sending: stock takes the rise as the end of a message [6F90]. It answers right after most packets.
-- No valid status frame decoded yet (state 0, battery unknown): needs a raw dump of what arrives. Not yet solved.
+- No valid status frame decoded yet (state 0, battery unknown): needs a raw dump of what arrives. Solved for v12: the frame is the answer to 01 06, which must be asked.
 - Cable sense flickers and missed LED pulses: 0 in about 8 minutes.
 
 ## USB control transfers (2026-12-26)
@@ -80,3 +80,11 @@ Status LED column 6, row 5 [0692]; it shows link state (fast blink pairing, slow
 ## Lamps without a key (seen on the board, 2026-12-26)
 - Sides: row 0, C0-C3 left and C12-C15 right, back to front, red and green swapped.
 - Status light, lower of the two between Fn and the arrows: C6 row 5. The upper one is beige whatever colour it is given: some other cell of row 5 (C3, C4, C7, C10-C12). Both stay off.
+
+## Sleep on battery (stock 81AC, 9D0F, wake B4EB/B073; used by v12)
+- To the radio first: connected 01 0C 07 08 then 01 0B 00, otherwise 01 0B 01; 20 ms apart.
+- Lamps off, P0.5 high (lamp supply off), all columns low, rows with pull-ups, switches and charger pins driven low.
+- INT4 on the six rows (IENC F3, EXF0 40, IEN0 bit 1) is the only wake source: any key or the knob's press, not a turn, a switch or the cable.
+- USB, its regulator, PLL and oscillator off, then SUSLO 55, PCON 02. After waking P0.2 is held low for 20 ms before talking to the radio.
+- Stock also forces this sleep when the battery reading stays under 0x2E1 (10%) without a cable. v12 does not.
+- Confirmed on the keyboard with v12: status answers with state 3 and a battery level; slept twice, a key and first letters came through; P7.7 went low on the cable after battery use (charging).

@@ -379,6 +379,19 @@ for _k in KEYS:
         SPACE = _k
 
 
+def STOP_AT(kb):
+    """where the firmware stops the clock: ORL PCON,#02"""
+    code = open(kb.firmware).read().split()
+    image = {}
+    for line in code:
+        b = bytes.fromhex(line[1:])
+        if b[3] == 0:
+            image.update({(b[1] << 8 | b[2]) + i: x for i, x in enumerate(b[4:-1])})
+    at = [a for a in image if [image.get(a + i) for i in range(3)] == [0x43, 0x87, 0x02]]
+    assert len(at) == 1, at
+    return at[0]
+
+
 def packet(*body, size):
     body = [1, *body]
     body += [0] * (size - 1 - len(body))
@@ -412,8 +425,8 @@ class TestStore(Base):
         at = self.key_at(0, (0, 2))  # Tab, Q, W ...
         row = self.get(at)
         self.assertEqual(row[::2], [stock_code(WIN, c, 2)[3] for c in range(12)])
-        self.assertEqual(self.ask(1, self.READ, 1236 & 0xff, 1236 >> 8)[0], 1)
-        self.assertEqual(self.ask(2, self.WRITE, 1235 & 0xff, 1235 >> 8, 2, 0, 0)[0], 1, "past the end")
+        self.assertEqual(self.ask(1, self.READ, 1238 & 0xff, 1238 >> 8)[0], 1)
+        self.assertEqual(self.ask(2, self.WRITE, 1237 & 0xff, 1237 >> 8, 2, 0, 0)[0], 1, "past the end")
 
     def test_a_remap_works_at_once_and_survives_a_power_cut(self):
         self.put(self.key_at(0, TEST), 0x04, 0)
@@ -664,10 +677,15 @@ class TestRadio(Base):
         return [int(x, 16) for x in re.findall(r"\[UART\] ([0-9a-f]{2})", self.kb.stderr_text())]
 
     def sent(self):
+        """everything but the questions for the status, which come by the clock"""
+        got = self.sent_all()
+        return [p for p in got if p[1] != 6]
+
+    def sent_all(self):
         b = self.line()
         new = [x for i, x in enumerate(b) if i >= self.mark and i not in self.ours]
         self.mark = len(b)
-        sizes, out = {1: 6, 2: 30, 3: 13, 9: 32, 0x0b: 6, 0x0d: 6, 0x0e: 6}, []
+        sizes, out = {1: 6, 2: 30, 3: 13, 6: 6, 9: 32, 0x0b: 6, 0x0c: 6, 0x0d: 6, 0x0e: 6}, []
         while new:
             self.assertEqual(new[0], 1)
             n = sizes[new[1]]
@@ -823,13 +841,119 @@ class TestRadio(Base):
 
     def test_settings_link(self):
         self.link()
-        self.assertEqual(self.ask(7, 1)[1][:5], [3, 1, 0, 3, 50])
+        self.assertEqual(self.ask(7, 1)[1][:5], [4, 1, 0, 3, 50])
         self.sent()
         self.assertEqual(self.ask(8, 0x71, 0x04)[0], 1, "must refuse to type letters")
         self.assertEqual(self.sent(), [])
         self.assertEqual(self.ask(9, 0x71, 0x73)[0], 0)
         self.assertEqual(self.sent()[:2], [packet(2, 0, 0x73, size=30), packet(2, size=30)])
         self.assertEqual(self.ask(10, 0x99)[0], 1)
+
+    def questions(self):
+        return len([p for p in self.sent_all() if p[1] == 6])
+
+    def test_asks_for_the_status_until_connected(self):
+        self.go(self.G24)
+        self.sent()
+        for _ in range(2):
+            self.skip(1100)
+            self.kb.sweeps(4)
+            self.assertGreaterEqual(self.questions(), 1)
+            self.answer(status(0, 2))
+
+    def test_once_connected_it_asks_after_typing_but_never_wakes_the_radio(self):
+        self.link()
+        self.skip(20000)
+        self.kb.sweeps(8)
+        for _ in range(4):  # one more question was due
+            self.skip(110)
+        self.questions()
+        for _ in range(6):
+            self.skip(1100)
+        self.assertEqual(self.questions(), 0, "would wake a dozing radio")
+        self.skip(5000)
+        self.tap(TEST)
+        for _ in range(6):
+            self.skip(110)
+        self.assertEqual(self.questions(), 3)
+
+    def battery(self, minutes):
+        self.link()
+        self.assertEqual(self.ask(40, 3, 1236 & 255, 1236 >> 8, 1, minutes)[0], 0)
+        self.kb.set_sfr(0xb0, self.kb.get_sfr(0xb0) & 0xef)
+        self.kb.sweeps(80)
+        self.sent()
+
+    def minute(self, until):
+        """a minute on the firmware's clock; true as soon as it gets to `until`"""
+        kb, at = self.kb, self.kb.a("systick_ticks")
+        for _ in range(6):
+            lo, hi = kb.get_xram(at, 2)
+            t = ((hi << 8 | lo) + 11 * 2400) & 0xffff
+            kb.cmd("set mem xram 0x%x 0x%02x 0x%02x" % (at, t & 0xff, t >> 8))
+            for _ in range(3):
+                kb.brk(until)
+                kb.cmd("break 0x%x 3" % kb.a("user_matrix_scan_post"))
+                stop = kb.stopped_at(kb.run())
+                kb.cmd("delete")
+                if stop == until:
+                    return True
+        return False
+
+    def test_sleeps_on_battery_and_a_key_wakes_it(self):
+        kb = self.kb
+        self.battery(1)
+        self.assertTrue(self.minute(kb.a("power_enter_powerdown")) or self.minute(kb.a("power_enter_powerdown")), "never slept")
+        self.assertEqual(self.sent(), [packet(0x0c, 7, 8, size=6), packet(0x0b, 0, size=6)])
+
+        def pins(latch, direction, pull, mask=0xff):
+            return [kb.get_sfr(a) & mask for a in (latch, direction, pull)]
+        self.assertEqual(kb.get_sfr(0x80) & 0xe3, 0x20 | 0x04 & 0xe3, "P0: only the lamps' supply switch is up")
+        self.assertEqual(kb.get_sfr(0xe1) & 0xe3, 0xe3)
+        self.assertEqual(kb.get_sfr(0xe9) & 0xe3, 0)
+        for latch, direction in ((0x90, 0xe2), (0x98, 0xe3), (0xa0, 0xe4)):
+            self.assertEqual(pins(latch, direction, direction, 0x3f)[:2], [0, 0x3f], "lamp rows")
+        self.assertEqual([kb.get_sfr(0xb0) & 0x6d, kb.get_sfr(0xe5) & 0x6d], [0, 0x6d], "columns on P4")
+        # uCsim also keeps a plain 8051's TCON here, whose IE0 rises as P4.2 (its P3.2) falls
+        self.assertEqual([kb.get_sfr(0x88) & 0x85, kb.get_sfr(0xe6), kb.get_sfr(0xee) & 0x18], [0, 0x87, 0x18], "columns and rows on P5")
+        self.assertEqual([kb.get_sfr(0xc0), kb.get_sfr(0xe7)], [0, 0xff], "columns on P6")
+        self.assertEqual([kb.get_sfr(0xd1), kb.get_sfr(0xd9)], [0xd0, 0x4f], "P7")
+        self.assertEqual([kb.get_sfr(0xba), kb.get_sfr(0xb6), kb.get_sfr(0xa8) & 0x82], [0xf3, 0x40, 0x82], "INT4 armed")
+        self.assertEqual({kb.get_xram(a)[0] & 0x80 for a in (0xff80, 0xff86, 0xff8c)}, {0}, "lamps off")
+
+        # the simulator cannot be woken: leave the stop itself out and go on with a key held down
+        halt = STOP_AT(kb)
+        kb.cmd("set mem rom 0x%x 0 0 0" % halt)
+        kb.pressed.add(TEST)
+        kb.press()
+        kb.brk(kb.a("radio_wake"))
+        kb.run()
+        kb.cmd("delete")
+        # inputs share their cell with the latch here, which the pin set-up just wrote
+        self.assertEqual(kb.get_sfr(0xb0) & 0x80, 0)
+        self.ready(True)
+        kb.sweeps(3)
+        kb.pressed.clear()
+        kb.sweeps(60)
+        got = self.sent()
+        self.assertEqual(got[:3], [packet(2, 0, 1, size=30), packet(2, 0, 0x17, size=30), packet(2, size=30)], got)
+        self.assertEqual([kb.get_sfr(0xe1), kb.get_sfr(0xd1), kb.get_sfr(0xb6), kb.get_sfr(0xa8) & 2], [0x20, 0x40, 0, 0], "back to work")
+        self.assertEqual(kb.get_sfr(0xa9) & 0x41, 0x41, "USB and radio listen again")
+
+    def test_never_sleeps_with_a_key_down(self):
+        self.battery(1)
+        self.kb.pressed.add(TEST)
+        self.kb.sweeps(3)
+        self.assertFalse(self.minute(self.kb.a("kb_sleep")) or self.minute(self.kb.a("kb_sleep")))
+
+    def test_never_sleeps_on_the_cable(self):
+        self.battery(1)
+        self.kb.set_sfr(0xb0, self.kb.get_sfr(0xb0) | 0x10)
+        self.assertFalse(self.minute(self.kb.a("kb_sleep")) or self.minute(self.kb.a("kb_sleep")))
+
+    def test_never_sleeps_when_told_not_to(self):
+        self.battery(0)
+        self.assertFalse(self.minute(self.kb.a("kb_sleep")) or self.minute(self.kb.a("kb_sleep")))
 
     def test_bluetooth_slots(self):
         self.sent()

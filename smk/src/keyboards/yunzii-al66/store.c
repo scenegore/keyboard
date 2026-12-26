@@ -9,7 +9,7 @@
 #define STORE_ADDR   0xE000u
 #define SECTOR       512u
 #define STORE_MAGIC0 0xA1
-#define STORE_MAGIC1 0x67 // the layout's version
+#define STORE_MAGIC1 0x68 // the layout's version
 #define STORE_HEAD   2u
 
 _Static_assert(sizeof(store_t) == STORE_SIZE, "the settings app relies on this layout");
@@ -60,6 +60,7 @@ void store_defaults(bool keep_side)
 
     store.solid[0] = store.solid[1] = store.solid[2] = 255;
     store.dark_battery = 2;
+    store.sleep_minutes = 5;
 
     store.knob_clicks      = 1;
     store.knob_boost       = 1;

@@ -24,6 +24,10 @@ typedef enum {
 void radio_init(void);
 void radio_task(void);
 
+// Around the keyboard's own sleep. Needs the tick running; going to sleep takes about 100 ms.
+void radio_sleep(void);
+void radio_wake(void);
+
 void radio_set_link(uint8_t link);
 void radio_pair(void);
 

@@ -36,9 +36,11 @@ typedef struct {
     uint32_t     side[MATRIX_ROWS];                              // 1208: not used any more
     uint8_t      side_mode;                                      // 1232: SIDE_...
     uint8_t      side_color[3];                                  // 1233
+    uint8_t      sleep_minutes;                                  // 1236: idle on battery, 0 is never
+    uint8_t      spare;                                          // 1237
 } store_t;
 
-#define STORE_SIZE 1236
+#define STORE_SIZE 1238
 #define STORE_SIDE 1208
 
 #define SIDE_OFF    0

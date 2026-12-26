@@ -10,8 +10,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CONFIG_PROTOCOL 3
-#define FIRMWARE_VERSION 11
+#define CONFIG_PROTOCOL 4
+#define FIRMWARE_VERSION 12
 
 #define CMD_INFO       0x01
 #define CMD_READ       0x02 // offset low, high; 24 bytes of store_t
@@ -38,6 +38,7 @@ extern bool    indicators_finder;
 extern volatile uint8_t kb_knob_position;
 extern uint8_t matrix[MATRIX_COLS];
 extern uint8_t kb_mode(void);
+extern uint8_t kb_sleeps;
 extern bool    kb_on_cable(void);
 extern uint8_t kb_cable_flickers;
 extern uint8_t kb_pwm_misses;
@@ -63,6 +64,8 @@ static uint8_t cmd_info(void)
     OUT(14) = (uint8_t)(STORE_SIZE >> 8);
     OUT(15) = kb_knob_position;
     OUT(16) = (matrix[KNOB_COL] >> KNOB_ROW) & 1;
+    OUT(17) = kb_on_cable() && !KB_CHARGING;
+    OUT(18) = kb_sleeps;
     return RESULT_OK;
 }
 

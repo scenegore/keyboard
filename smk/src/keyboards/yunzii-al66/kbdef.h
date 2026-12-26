@@ -39,6 +39,7 @@
 // Charger: the stock firmware mirrors P4.4 onto P7.6, inverted
 #define KB_VBUS_SENSE P4_4
 #define KB_CHG_CTL    P7_6
+#define KB_CHARGING   P7_7 // low while charging
 
 // LED columns lit between two key sweeps (see tick.c)
 #define LED_SUBFRAMES_PER_SCAN 4
