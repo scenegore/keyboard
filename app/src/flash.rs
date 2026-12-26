@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// The firmware inside this program.
-pub const VERSION: u8 = 13;
+pub const VERSION: u8 = 14;
 const HEX: &str = include_str!("../firmware/al66.hex");
 
 /// Everything below the bootloader. The settings live in here too, so writing clears them.

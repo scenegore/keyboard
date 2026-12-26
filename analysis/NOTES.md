@@ -92,3 +92,7 @@ Status LED column 6, row 5 [0692]; it shows link state (fast blink pairing, slow
 ## Bluetooth, on the keyboard with v12 (2026-12-26)
 - Pairing shows a classic HID device (3554:FA08) and a low-energy one (3554:FA07, with a battery service). The low-energy address looks new each time pairing starts, so old attempts linger in the computer's list.
 - Two sleeps over the classic link: the owner saw no letters lost.
+
+## Bluetooth names (measured on the keyboard, 2026-12-26)
+- Names up to 20 characters (classic) and 12 (low energy) work. The radio keeps them over a restart of the keyboard.
+- It confirms a name with 02 09 00 WHICH 00 CK about 15 ms later. While busy (with the other name, or for a moment after changing links) it drops the name and says nothing. v13 sent both 4 ticks apart and did not look, so names were lost.

@@ -403,6 +403,14 @@ def status(link, state, locks=0, batt=0x2cb + 110):
     return f + [(0x55 - sum(f)) & 0xff]
 
 
+def confirm(which):
+    f = [2, 9, 0, which, 0]
+    return f + [(0x55 - sum(f)) & 0xff]
+
+
+NAMES = [packet(9, 0, 12, *b"Keyboard 5.0", size=32), packet(9, 1, 12, *b"Keyboard 3.0", size=32)]
+
+
 class TestStore(Base):
     """the settings app's side: what it writes is what the keyboard then does, also after a power cut"""
     READ, WRITE, SAVE, DEFAULTS, LIGHT = 2, 3, 4, 5, 6
@@ -666,10 +674,11 @@ class TestIdle(Base):
         self.assertGreater(self.kb.get_xram(self.kb.a("kb_cable_flickers"))[0], 2)
 
 
-class TestRadio(Base):
+class Radio(Base):
     """The other end of the serial line is this class: it checks what the radio would be sent, and answers."""
 
     USB, G24, BT = 0xc4, 0x84, 0x44
+    CONFIRM = True
     CONNECTED = 3
 
     def line(self):
@@ -700,6 +709,9 @@ class TestRadio(Base):
         self.ready(True)
         self.skip(250)  # its start-up wait
         self.kb.sweeps(4)
+        if self.CONFIRM:
+            self.answer(confirm(0))
+            self.answer(confirm(1))
 
     def ready(self, on):
         p4 = self.kb.get_sfr(0xb0)  # P4.7, an input the firmware's column writes leave alone
@@ -740,8 +752,19 @@ class TestRadio(Base):
         self.answer(status(link, self.CONNECTED))
         self.sent()
 
+
+class TestRadio(Radio):
     def test_start_up_only_names_the_radio(self):
-        self.assertEqual(self.sent(), [packet(9, 0, 12, *b"Keyboard 5.0", size=32), packet(9, 1, 12, *b"Keyboard 3.0", size=32)])
+        self.assertEqual(self.sent(), NAMES)
+
+    def test_pairing_bluetooth_says_the_names_first(self):
+        self.link(self.BT, 1)
+        self.hold(Q, 3100, False)
+        self.assertEqual(self.sent()[-1], NAMES[0])
+        self.answer(confirm(0))
+        self.assertEqual(self.sent(), [NAMES[1]])
+        self.answer(confirm(1))
+        self.assertEqual([p for p in self.sent() if p[1] in (1, 9)], [packet(1, 1, 1, size=6)])
 
     def test_dongle_mode_selects_the_link_then_types_in_order(self):
         self.sent()
@@ -962,6 +985,33 @@ class TestRadio(Base):
         self.assertEqual([p for p in self.sent() if p[1] == 1], [packet(1, 0, 2, size=6)])
 
 
+class TestSilentRadio(Radio):
+    """a radio that is busy when the names come"""
+    CONFIRM = False
+
+    def test_a_name_is_repeated_until_it_is_confirmed(self):
+        self.assertEqual(self.sent(), [NAMES[0]])
+        self.answer(confirm(1))  # not the one it waits for
+        self.assertEqual(self.sent(), [])
+        self.skip(110)
+        self.assertEqual(self.sent(), [NAMES[0]])
+        self.answer(confirm(0))
+        self.assertEqual(self.sent(), [NAMES[1]])
+        self.answer(confirm(1))
+        self.skip(110)
+        self.assertEqual(self.sent(), [])
+
+    def test_no_answer_does_not_stop_typing(self):
+        for _ in range(24):
+            self.skip(110)
+        self.assertEqual(self.sent(), [NAMES[0]] * 10 + [NAMES[1]] * 10)
+        self.link()
+        self.tap(TEST)
+        self.skip(50)  # quiet for so long that the radio is woken first
+        self.assertIn(packet(2, 0, 0x17, size=30), self.sent())
+
+
+Q = next(k for k in KEYS if stock_code(WIN, *k) == bytes([0, 0, 0, 0x14]))
 R = next(k for k in KEYS if stock_code(WIN, *k) == bytes([0, 0, 0, 0x15]))
 W = next(k for k in KEYS if stock_code(WIN, *k) == bytes([0, 0, 0, 0x1a]))
 

@@ -54,6 +54,12 @@
 #define ASK_AGAIN     TICKS_MS(100)
 #define ASK_TRIES     3
 
+// The radio drops a name while it is busy, such as with the other one or with changing links, and
+// then does not answer. So each is said until it is confirmed: 02 09 00 WHICH 00 CK
+#define NAME_AGAIN TICKS_MS(100)
+#define NAME_TRIES 10
+#define NAME_NONE  0xFF
+
 // said by the stock firmware before it sleeps, probably seconds
 #define SLEEP_TIMEOUT_HI 0x07
 #define SLEEP_TIMEOUT_LO 0x08
@@ -113,6 +119,9 @@ static uint8_t  consumer_hi;
 static uint8_t  system_bits;
 static uint8_t  rx_seen;
 static bool     booted;
+static uint8_t  name_waiting; // the name not confirmed yet
+static uint8_t  name_tries;
+static uint16_t name_at;
 static uint16_t rx_at;
 static uint16_t tx_at;
 static uint16_t link_at;
@@ -201,6 +210,7 @@ void radio_init(void)
     queue_head  = 0;
     queue_count = 0;
     booted      = false;
+    name_waiting = NAME_NONE;
     want_link   = RADIO_LINK_USB;
     link_state  = RADIO_STATE_NONE;
     battery     = RADIO_BATTERY_UNKNOWN;
@@ -295,6 +305,10 @@ static void tx_short(uint8_t cmd, uint8_t a, uint8_t b)
 
 static void tx_name(uint8_t which)
 {
+    name_waiting = which;
+    name_at      = now_ticks();
+    name_tries++;
+
     tx_clear();
     tx_buf[1] = CMD_NAME;
     tx_buf[2] = which;
@@ -423,6 +437,9 @@ void radio_pair(void)
     if (want_link != RADIO_LINK_USB) {
         todo &= (uint8_t)~TODO_LINK;
         todo |= TODO_PAIR;
+        if (want_link != RADIO_LINK_24G) {
+            todo |= TODO_NAME_0 | TODO_NAME_1; // new hosts are about to read them
+        }
     }
 }
 
@@ -612,6 +629,9 @@ static void rx_task(void)
     }
     radio_raw_len = len;
     radio_raw_count++;
+    if (whole && len == SHORT_LEN && radio_raw[0] == RX_STATUS && radio_raw[1] == CMD_NAME && radio_raw[3] == name_waiting) {
+        name_waiting = NAME_NONE;
+    }
     if (whole && len >= RX_STATUS_LEN && radio_raw[0] == RX_STATUS) {
         rx_status(radio_raw);
     }
@@ -657,11 +677,24 @@ void radio_task(void)
         return;
     }
 
+    if (name_waiting != NAME_NONE) {
+        if ((uint16_t)(now_ticks() - name_at) < NAME_AGAIN) {
+            return;
+        }
+        if (name_tries < NAME_TRIES) {
+            tx_name(name_waiting);
+            return;
+        }
+        name_waiting = NAME_NONE; // typing matters more
+    }
+
     if (todo & TODO_NAME_0) {
         todo &= (uint8_t)~TODO_NAME_0;
+        name_tries = 0;
         tx_name(0);
     } else if (todo & TODO_NAME_1) {
         todo &= (uint8_t)~TODO_NAME_1;
+        name_tries = 0;
         tx_name(1);
     } else if (todo & (TODO_LINK | TODO_PAIR)) {
         const uint8_t pair = (todo & TODO_PAIR) ? 1 : 0;
