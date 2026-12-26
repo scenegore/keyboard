@@ -1,0 +1,20 @@
+# .deb and .rpm, from the folder app/: VERSION=1.0.0 nfpm package -f packaging/nfpm.yaml -p deb -t ../out
+name: al66-keyboard
+arch: amd64
+version: ${VERSION}
+maintainer: scenegore <319100032+scenegore@users.noreply.github.com>
+description: Keys, knob and lights of the Yunzii AL66
+homepage: https://github.com/scenegore/keyboard
+license: GPL-2.0-only
+contents:
+  - { src: target/release/keyboard, dst: /usr/bin/al66-keyboard, file_info: { mode: 0755 } }
+  - { src: packaging/al66-keyboard.desktop, dst: /usr/share/applications/al66-keyboard.desktop }
+  - { src: assets/icon.svg, dst: /usr/share/icons/hicolor/scalable/apps/al66-keyboard.svg }
+  - { src: packaging/70-al66-keyboard.rules, dst: /usr/lib/udev/rules.d/70-al66-keyboard.rules }
+scripts:
+  postinstall: packaging/installed.sh
+overrides:
+  deb:
+    depends: [libudev1, libxkbcommon0, libgl1, libegl1]
+  rpm:
+    depends: [systemd-libs, libxkbcommon, libglvnd-glx, libglvnd-egl]

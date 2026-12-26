@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Keyboard
+Comment=Keys, knob and lights of the Yunzii AL66
+Exec=al66-keyboard
+Icon=al66-keyboard
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupWMClass=al66-keyboard

@@ -43,8 +43,13 @@ has the commands and what changed in each version. That way clears the settings:
 
 `.github/workflows/app.yml` builds it for Windows, macOS and Linux.
 
-Ready-made downloads are under [Releases](https://github.com/scenegore/keyboard/releases). They are not signed, so
-Windows may need "More info", "Run anyway", and macOS "Open Anyway" under Privacy & Security in its settings.
+Downloads are under [Releases](https://github.com/scenegore/keyboard/releases). They are not signed.
+
+- **Windows:** `Keyboard-setup.exe`; at the warning choose "More info", "Run anyway"
+- **macOS:** open `Keyboard-mac.dmg` and drag the app to Applications; then "Open Anyway" under Privacy & Security in the settings
+- **Debian, Ubuntu:** `sudo apt install ./Keyboard-linux.deb`
+- **Fedora:** `sudo dnf install --no-gpgchecks ./Keyboard-linux.rpm`
+
 When it starts, the app asks GitHub whether a newer version is out. It sends nothing about you or the keyboard.
 
 On Linux, `./keyboard install` puts it in the app menu, for you only (the program goes to `~/.local/bin/al66-keyboard`).

@@ -168,10 +168,13 @@ pub fn enter(api: &mut HidApi, vendor: u16, product: u16) -> Result<Usb, String>
 #[cfg(target_os = "linux")]
 mod access {
     const FILE: &str = "/etc/udev/rules.d/70-al66-keyboard.rules";
-    const SCRIPT: &str = r#"printf '%s\n' 'KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"' 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0603", ATTR{idProduct}=="1020|1021", TAG+="uaccess"' > /etc/udev/rules.d/70-al66-keyboard.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw --action=add && udevadm trigger --subsystem-match=usb --attr-match=idVendor=0603 --action=add && udevadm settle"#;
+    const SCRIPT: &str = r#"printf '%s\n' 'KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"' 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0603", ATTR{idProduct}=="1020|1021", TAG+="uaccess"' > /etc/udev/rules.d/70-al66-keyboard.rules && udevadm control --reload && for d in /sys/class/hidraw/*; do if grep -qsi :0000258A:0000010C $d/device/uevent; then udevadm trigger --action=add $d; fi; done && udevadm trigger --subsystem-match=usb --attr-match=idVendor=0603 --action=add && udevadm settle"#;
+
+    /// The .deb and .rpm bring the same rule along.
+    const PACKAGED: &str = "/usr/lib/udev/rules.d/70-al66-keyboard.rules";
 
     pub fn missing() -> bool {
-        !std::fs::read_to_string(FILE).is_ok_and(|s| s.contains(r#"SUBSYSTEM=="usb""#))
+        ![FILE, PACKAGED].iter().any(|f| std::fs::read_to_string(f).is_ok_and(|s| s.contains(r#"SUBSYSTEM=="usb""#)))
     }
 
     /// Asks for the password in the desktop's own window.
